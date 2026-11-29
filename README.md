@@ -47,3 +47,13 @@ c++ -std=c++11 -Wall -Wextra -Werror -I firmware/include \
 ```
 
 Use the [hardware acceptance checklist](docs/hardware-acceptance.md) to verify microphone capture, SD behavior, and long recordings on the ADV.
+
+## Restore the previous firmware
+
+The same device can be restored from a full 8 MiB backup using Espressif's esptool. Verify the saved checksum before writing the image at offset zero.
+
+```sh
+python -m pip install esptool==4.14.0
+python -m esptool --chip esp32s3 --port /dev/cu.usbmodem101 --baud 921600 \
+  write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x0 "/path/to/backup.bin"
+```
