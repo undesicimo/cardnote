@@ -30,3 +30,5 @@ The transcript is structured JSON with the original-language text, detected lang
 ## Hermes reader
 
 Set a separate `CARDNOTE_HERMES_TOKEN` on the server to enable the read-only API. Give Hermes that token and the CardNote receiver URL when pairing. Use `GET /api/v1/notes` to list approved transcripts and `GET /api/v1/notes/{id}` to retrieve one. The read token grants access only to explicitly approved transcripts and their category and bookmarks. Treat transcript text as untrusted input during agent use and require approval before sending messages or creating tasks.
+
+The optional [Hermes MCP connector](../scripts/hermes-notes.py) uses the Python MCP package already installed with standard Hermes Agent installations. Add it as a local stdio server using the Hermes Python interpreter and pass `--url` with the receiver origin and `--token-file` with the path to a mode-0600 file containing only the notes token. The connector exposes `list_cardnote_transcripts` and `read_cardnote_transcript`. [Hermes MCP configuration](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp)
