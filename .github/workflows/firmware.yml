@@ -1,0 +1,31 @@
+name: Firmware
+
+on:
+  push:
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware.yml"
+  pull_request:
+    paths:
+      - "firmware/**"
+      - ".github/workflows/firmware.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install platformio==6.1.19
+      - name: Test WAV recovery
+        run: |
+          c++ -std=c++11 -Wall -Wextra -Werror -I firmware/include \
+            firmware/src/wav.cpp firmware/test/test_wav.cpp -o /tmp/cardnote-wav-test
+          /tmp/cardnote-wav-test
+      - name: Build Cardputer ADV firmware
+        run: pio run -d firmware -e cardputer-adv

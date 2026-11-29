@@ -1,0 +1,49 @@
+# CardNote
+
+CardNote is an offline-first voice recorder for the M5Stack Cardputer ADV. The current milestone is the local recorder. Synchronization, AI processing, and the dashboard are planned in [the architecture and build plan](docs/architecture.md).
+
+## Build the firmware
+
+Install PlatformIO Core in a Python virtual environment, then run this from the repository root.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install platformio==6.1.19
+pio run -d firmware -e cardputer-adv
+```
+
+## Flash and make a recording
+
+Flashing replaces the installed firmware. Back up any existing firmware or device data you need. Use a FAT32 microSD card and a data-capable USB cable.
+
+```sh
+pio device list
+pio run -d firmware -e cardputer-adv -t upload --upload-port /dev/cu.usbmodem101
+```
+
+Use the port reported by `pio device list` when it differs. If upload cannot connect, enter download mode using the **G0** button and the power sequence in the [official Cardputer ADV guide](https://docs.m5stack.com/en/core/Cardputer-Adv). Reset the board after the upload if it stays in download mode.
+
+- Press **Space** to start or stop. The red recording indicator stays visible while the microphone is capturing.
+- Press **Enter** while recording to save a bookmark.
+- Choose a category with **B** for business, **M** for meeting, **R** for reminder, **J** for journal, or **G** for general.
+- Press **Tab** while idle to remount the card and retry recovery.
+
+After the device reports the file saved, turn it off and read the card on a computer. Each recording is a 16 kHz, 16-bit mono WAV under `cardnote/`, with a JSONL sidecar for its category and bookmark sample offsets. The sidecar records UTC seconds when the device clock has a plausible date and `null` otherwise. Interrupted recordings are recovered from `.part` files on mount if their WAV format and PCM payload can be verified.
+
+```sh
+ffprobe -v error -show_entries stream=codec_name,sample_rate,channels \
+  -show_entries format=duration "/path/to/recording.wav"
+```
+
+## Verify
+
+Run the host WAV recovery tests on macOS or Linux.
+
+```sh
+c++ -std=c++11 -Wall -Wextra -Werror -I firmware/include \
+  firmware/src/wav.cpp firmware/test/test_wav.cpp -o /tmp/cardnote-wav-test
+/tmp/cardnote-wav-test
+```
+
+Use the [hardware acceptance checklist](docs/hardware-acceptance.md) to verify microphone capture, SD behavior, and long recordings on the ADV.
