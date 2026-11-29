@@ -77,7 +77,13 @@ def main():
     connection.port = args.port
     with connection:
         connection.reset_input_buffer()
-        connection.write(command.encode("ascii"))
+        wire = command.encode("ascii")
+        # Arduino's hardware USB CDC uses a 256-byte receive queue. Pace
+        # provisioning so a long password or certificate cannot overflow it.
+        for offset in range(0, len(wire), 32):
+            connection.write(wire[offset:offset + 32])
+            connection.flush()
+            time.sleep(0.015)
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
             response = connection.readline().strip()
