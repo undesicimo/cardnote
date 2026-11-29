@@ -8,7 +8,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from mcp.server.fastmcp import FastMCP
+try:
+    from mcp.server import MCPServer
+except ImportError:
+    from mcp.server.fastmcp import FastMCP as MCPServer
 
 
 class NoRedirects(urllib.request.HTTPRedirectHandler):
@@ -28,7 +31,7 @@ def main():
         parser.error("Invalid notes token")
     base = args.url.rstrip("/") + "/api/v1/notes"
     opener = urllib.request.build_opener(NoRedirects)
-    server = FastMCP("CardNote")
+    server = MCPServer("CardNote")
 
     def get(suffix=""):
         request = urllib.request.Request(base + suffix, headers={"Authorization": f"Bearer {token}"})
