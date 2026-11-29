@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstring>
+#include <ctime>
 #include <freertos/queue.h>
 #include <freertos/stream_buffer.h>
 
@@ -28,6 +29,7 @@ constexpr size_t chunkBytes = 8192;
 constexpr size_t queueBytes = 16 * 1024;
 constexpr unsigned markCapacity = 16;
 constexpr uint16_t requestTimeout = 850;
+constexpr int64_t earliestClock = 1704067200;  // 2024-01-01 UTC.
 StaticStreamBuffer_t audioControl;
 uint8_t audioStorage[queueBytes + 1];
 uint8_t chunk[chunkBytes];
@@ -279,11 +281,14 @@ bool pollSerial() {
 
 bool configured() { return config.ssid[0] != '\0'; }
 bool wifiConnected() { return configured() && WiFi.status() == WL_CONNECTED; }
+bool waitingForClock() {
+    return std::strncmp(config.url, "https://", 8) == 0 && std::time(nullptr) < earliestClock;
+}
 State state() { return current.load(); }
 const char* id() { return recordingId; }
 
 bool start(const char* category, int64_t utcSeconds) {
-    if (!worker || !wifiConnected()) return false;
+    if (!worker || !wifiConnected() || waitingForClock()) return false;
     xStreamBufferReset(audioQueue);
     xQueueReset(markQueue);
     uint8_t random[16];
@@ -292,7 +297,7 @@ bool start(const char* category, int64_t utcSeconds) {
         std::snprintf(recordingId + index * 2, 3, "%02x", random[index]);
     }
     recordingCategory = category;
-    recordingTime = utcSeconds >= 1704067200 ? utcSeconds : 0;
+    recordingTime = utcSeconds >= earliestClock ? utcSeconds : 0;
     closing.store(false);
     interrupted.store(false);
     current.store(State::starting);

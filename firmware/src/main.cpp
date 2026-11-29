@@ -154,6 +154,10 @@ void startRecording() {
             status = "Connect to Wi-Fi before recording";
             return;
         }
+        if (server::waitingForClock()) {
+            status = "Waiting for clock to sync";
+            return;
+        }
         if (!server::start(category, std::time(nullptr))) {
             status = "Could not start server stream";
             return;
@@ -401,7 +405,8 @@ void drawScreen(uint32_t now) {
             display.setTextColor(TFT_WHITE, background);
             display.setCursor(12, 74);
             if (streamToServer) {
-                const char* wifi = server::wifiConnected() ? "Wi-Fi connected" :
+                const char* wifi = server::wifiConnected() ?
+                                   (server::waitingForClock() ? "Waiting for clock" : "Wi-Fi connected") :
                                    server::configured() ? "Wi-Fi disconnected" : "USB setup needed";
                 display.printf("Server  %s", wifi);
             } else if (storageReady) {

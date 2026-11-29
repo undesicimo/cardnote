@@ -11,6 +11,7 @@ void begin();
 bool pollSerial();
 bool configured();
 bool wifiConnected();
+bool waitingForClock();
 State state();
 const char* id();
 bool start(const char* category, int64_t utcSeconds);
