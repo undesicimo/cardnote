@@ -6,7 +6,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CARDNOTE_DATA_DIR=/app/data
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir -r requirements.txt \
     && install -d -m 0700 -o 10001 -g 10001 /app/data
 COPY cardnote ./cardnote
 

@@ -1,6 +1,6 @@
 # CardNote
 
-CardNote streams voice recordings from the M5Stack Cardputer ADV to a home server over Wi-Fi. A microSD card is optional for offline recording. AI processing and the dashboard are planned in [the architecture and build plan](docs/architecture.md).
+CardNote streams voice recordings from the M5Stack Cardputer ADV to a home server over Wi-Fi. A microSD card is optional for offline recording. The receiver can [transcribe recordings with DeepInfra and share approved transcripts with Hermes](docs/transcription.md). The [architecture and build plan](docs/architecture.md) describes the dashboard and structured note generation.
 
 ## Record directly to a server
 

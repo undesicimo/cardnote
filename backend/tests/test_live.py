@@ -10,6 +10,7 @@ import time
 import unittest
 import uuid
 import wave
+from contextlib import contextmanager
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
@@ -22,6 +23,26 @@ from cardnote.server import MAX_CHUNK_BYTES, Recordings, create_app
 TOKEN = "testDeviceToken0123456789abcdefgh"
 
 
+@contextmanager
+def serve(app):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 5
+            while not server.started and thread.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            if not server.started:
+                raise RuntimeError("Test server failed to start")
+            yield port
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+
+
 class LiveRecordingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -30,24 +51,9 @@ class LiveRecordingTests(unittest.TestCase):
         cls.path = Path(directory.name)
         with patch.dict(os.environ, {"CARDNOTE_DEVICE_TOKEN": TOKEN, "CARDNOTE_DATA_DIR": directory.name}):
             app = create_app()
-        listener = socket.socket()
-        cls.addClassCleanup(listener.close)
-        listener.bind(("127.0.0.1", 0))
-        cls.port = listener.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-
-        def stop():
-            server.should_exit = True
-            thread.join(timeout=5)
-
-        cls.addClassCleanup(stop)
-        deadline = time.monotonic() + 5
-        while not server.started and thread.is_alive() and time.monotonic() < deadline:
-            time.sleep(0.01)
-        if not server.started:
-            raise RuntimeError("Test server failed to start")
+        listener = serve(app)
+        cls.port = listener.__enter__()
+        cls.addClassCleanup(listener.__exit__, None, None, None)
 
     def setUp(self):
         self.id = uuid.uuid4().hex
@@ -94,6 +100,10 @@ class LiveRecordingTests(unittest.TestCase):
         self.assertEqual(parsed["bookmarks"], [8000])
         self.assertFalse(parsed["interrupted"])
         self.assertIsNone(parsed["device_utc_seconds"])
+        self.client.request("GET", "/api/v1/live?limit=1", headers={"Authorization": f"Bearer {TOKEN}"})
+        recent = self.client.getresponse()
+        self.assertEqual(recent.status, 200)
+        self.assertEqual(json.loads(recent.read())[0]["id"], self.id)
 
     def test_recovers_stale_recording_and_torn_last_sample(self):
         self.start()

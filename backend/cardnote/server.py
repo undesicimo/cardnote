@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+import sqlite3
 import struct
 import tempfile
 import time
@@ -14,6 +15,8 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Path as Parameter, Query, Request, Response
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
+
+from .transcription import DeepInfra, Jobs
 
 
 SAMPLE_RATE = 16_000
@@ -43,8 +46,9 @@ def _sync_directory(path: Path) -> None:
 
 
 class Recordings:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, auto_transcribe: bool = False):
         self.directory = directory
+        self.auto_transcribe = auto_transcribe
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
 
     def _path(self, recording: str, extension: str) -> Path:
@@ -170,6 +174,10 @@ class Recordings:
             raise HTTPException(404, "Recording not found") from error
         metadata["interrupted"] = interrupted
         metadata["pcm_bytes"] = pcm_bytes
+        if self.auto_transcribe and not interrupted and metadata["category"] != "journal":
+            metadata["transcription_requested"] = True
+        else:
+            metadata.pop("transcription_requested", None)
         metadata["bookmarks"] = [
             sample for sample in metadata["bookmarks"] if sample <= pcm_bytes // FRAME_BYTES
         ]
@@ -209,7 +217,20 @@ def create_app() -> FastAPI:
     token = os.environ.get("CARDNOTE_DEVICE_TOKEN", "")
     if not 32 <= len(token) <= 96 or not token.isascii() or not token.isalnum():
         raise RuntimeError("CARDNOTE_DEVICE_TOKEN must contain 32–96 ASCII letters or digits")
-    recordings = Recordings(Path(os.environ.get("CARDNOTE_DATA_DIR", "data/live")))
+    key = os.environ.get("DEEPINFRA_API_KEY", "").strip()
+    provider = DeepInfra(key) if key else None
+    auto = provider is not None and os.environ.get("CARDNOTE_AUTO_TRANSCRIBE") == "1"
+    monthly_minutes = int(os.environ.get("CARDNOTE_MONTHLY_AUDIO_MINUTES", "2400"))
+    if not 0 <= monthly_minutes <= 100_000:
+        raise RuntimeError("CARDNOTE_MONTHLY_AUDIO_MINUTES must be between 0 and 100000")
+    recordings = Recordings(Path(os.environ.get("CARDNOTE_DATA_DIR", "data/live")), auto_transcribe=auto)
+    jobs = Jobs(recordings.directory, provider, monthly_minutes)
+    hermes_token = os.environ.get("CARDNOTE_HERMES_TOKEN", "")
+    if hermes_token and (
+        not 32 <= len(hermes_token) <= 96 or not hermes_token.isascii()
+        or not hermes_token.isalnum() or hermes_token == token
+    ):
+        raise RuntimeError("CARDNOTE_HERMES_TOKEN must be a separate 32–96 character alphanumeric token")
     idle_seconds = float(os.environ.get("CARDNOTE_STALE_SECONDS", "120"))
     if not 5 <= idle_seconds <= 3600:
         raise RuntimeError("CARDNOTE_STALE_SECONDS must be between 5 and 3600")
@@ -224,13 +245,29 @@ def create_app() -> FastAPI:
                     LOG.exception("Could not scan for interrupted recordings")
                 await asyncio.sleep(min(15, idle_seconds))
 
-        task = asyncio.create_task(recover())
+        async def transcribe():
+            scan_at = 0
+            while True:
+                try:
+                    if time.monotonic() >= scan_at:
+                        await run_in_threadpool(jobs.restore_requests)
+                        scan_at = time.monotonic() + 30
+                    if await run_in_threadpool(jobs.work_once):
+                        continue
+                except (OSError, sqlite3.Error):
+                    LOG.exception("Could not process transcription queue")
+                await asyncio.sleep(2)
+
+        tasks = [asyncio.create_task(recover())]
+        if provider is not None:
+            tasks.append(asyncio.create_task(transcribe()))
         try:
             yield
         finally:
-            task.cancel()
+            for task in tasks:
+                task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
-                await task
+                await asyncio.gather(*tasks)
 
     app = FastAPI(lifespan=lifespan)
 
@@ -238,6 +275,12 @@ def create_app() -> FastAPI:
         received = authorization.encode("utf-8")
         if not hmac.compare_digest(received, f"Bearer {token}".encode("ascii")):
             raise HTTPException(401, "Invalid device credentials", headers={"WWW-Authenticate": "Bearer"})
+
+    def authorize_hermes(authorization: str = Header(default="")) -> None:
+        if not hermes_token:
+            raise HTTPException(404, "Notes access is disabled")
+        if not hmac.compare_digest(authorization.encode("utf-8"), f"Bearer {hermes_token}".encode("ascii")):
+            raise HTTPException(401, "Invalid notes credentials", headers={"WWW-Authenticate": "Bearer"})
 
     @app.get("/health")
     def health():
@@ -292,5 +335,51 @@ def create_app() -> FastAPI:
     @app.get(LIVE_PATH + "/{recording}/audio", dependencies=authenticated)
     def audio(recording: str = recording_id):
         return FileResponse(recordings.audio(recording), media_type="audio/wav", filename=f"{recording}.wav")
+
+    @app.post(LIVE_PATH + "/{recording}/transcription", status_code=202, dependencies=authenticated)
+    def queue_transcription(recording: str = recording_id):
+        if provider is None:
+            raise HTTPException(503, "Transcription is disabled")
+        recordings.audio(recording)
+        jobs.enqueue(recording, retry=True)
+        return {"status": jobs.get(recording)["status"]}
+
+    @app.get(LIVE_PATH + "/{recording}/transcription", dependencies=authenticated)
+    def get_transcription(recording: str = recording_id):
+        recordings.metadata(recording)
+        result = jobs.get(recording)
+        if result is not None:
+            return result
+        return {
+            "status": "not_requested" if provider else "disabled",
+            "error": None, "approved": False, "transcript": None,
+        }
+
+    @app.get(LIVE_PATH, dependencies=authenticated)
+    def list_recordings(limit: int = Query(default=25, ge=1, le=100)):
+        recent = sorted(recordings.directory.glob("*.wav"), key=lambda path: path.stat().st_mtime, reverse=True)
+        return [recordings.metadata(path.stem) for path in recent[:limit]]
+
+    @app.put(LIVE_PATH + "/{recording}/transcription/approval", dependencies=authenticated)
+    def approve_transcription(approved: bool, recording: str = recording_id):
+        recordings.metadata(recording)
+        if not jobs.set_approval(recording, approved):
+            raise HTTPException(409, "Only a completed transcript can be shared")
+        return {"approved": approved}
+
+    @app.get("/api/v1/notes", dependencies=[Depends(authorize_hermes)])
+    def list_approved_notes(limit: int = Query(default=25, ge=1, le=100)):
+        return jobs.approved(limit)
+
+    @app.get("/api/v1/notes/{recording}", dependencies=[Depends(authorize_hermes)])
+    def read_approved_note(recording: str = recording_id):
+        result = jobs.get(recording)
+        if result is None or not result["approved"]:
+            raise HTTPException(404, "Approved note not found")
+        metadata = recordings.metadata(recording)
+        return {
+            "id": recording, "category": metadata["category"], "received_at": metadata["received_at"],
+            "bookmarks": metadata["bookmarks"], "transcript": result["transcript"],
+        }
 
     return app
