@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--server", required=True, help="Server origin, such as http://192.168.1.10:8765")
     parser.add_argument("--ssid", help="2.4 GHz network name")
     parser.add_argument("--ca", type=Path, help="Trusted PEM CA certificate for an HTTPS server")
+    parser.add_argument("--keep-wifi", action="store_true", help="Keep the saved Wi-Fi settings and device token")
     args = parser.parse_args()
     origin = args.server.rstrip("/")
     try:
@@ -55,29 +56,33 @@ def main():
         if not 1 <= len(certificate) <= 2048 or b"-----BEGIN CERTIFICATE-----" not in certificate:
             parser.error("Supply a PEM CA certificate up to 2048 bytes")
 
-    ssid = (args.ssid or input("Wi-Fi network name: ")).encode()
-    password = getpass.getpass("Wi-Fi password (blank for open Wi-Fi): ").encode()
-    token = (os.environ.get("CARDNOTE_DEVICE_TOKEN") or getpass.getpass("CardNote device token: ")).encode()
-    if not 1 <= len(ssid) <= 32 or b"\x00" in ssid:
-        parser.error("Wi-Fi network names must contain 1–32 bytes")
-    if password and (
-        not (8 <= len(password) <= 63 and password.isascii())
-        and not re.fullmatch(rb"[a-fA-F0-9]{64}", password)
-    ):
-        parser.error("Supply an 8–63 character Wi-Fi passphrase or a 64-digit hex key")
-    if not re.fullmatch(rb"[A-Za-z0-9]{32,96}", token):
-        parser.error("The device token must contain 32–96 ASCII letters or digits")
-
-    command = "CARDNOTE_SET " + " ".join(
-        encode(value) for value in (ssid, password, origin.encode(), token, certificate)
-    ) + "\n"
+    if args.keep_wifi:
+        if args.ssid:
+            parser.error("--keep-wifi keeps the saved network name")
+        command = "CARDNOTE_SET_SERVER"
+        values = (origin.encode(), certificate)
+    else:
+        ssid = (args.ssid or input("Wi-Fi network name: ")).encode()
+        password = getpass.getpass("Wi-Fi password (blank for open Wi-Fi): ").encode()
+        token = (os.environ.get("CARDNOTE_DEVICE_TOKEN") or getpass.getpass("CardNote device token: ")).encode()
+        if not 1 <= len(ssid) <= 32 or b"\x00" in ssid:
+            parser.error("Wi-Fi network names must contain 1–32 bytes")
+        if password and (
+            not (8 <= len(password) <= 63 and password.isascii())
+            and not re.fullmatch(rb"[a-fA-F0-9]{64}", password)
+        ):
+            parser.error("Supply an 8–63 character Wi-Fi passphrase or a 64-digit hex key")
+        if not re.fullmatch(rb"[A-Za-z0-9]{32,96}", token):
+            parser.error("The device token must contain 32–96 ASCII letters or digits")
+        command = "CARDNOTE_SET"
+        values = (ssid, password, origin.encode(), token, certificate)
     connection = serial.Serial(port=None, baudrate=115200, timeout=0.5, write_timeout=4)
     connection.dtr = True
     connection.rts = False
     connection.port = args.port
     with connection:
         connection.reset_input_buffer()
-        wire = command.encode("ascii")
+        wire = (command + " " + " ".join(encode(value) for value in values) + "\n").encode("ascii")
         # Arduino's hardware USB CDC uses a 256-byte receive queue. Pace
         # provisioning so a long password or certificate cannot overflow it.
         for offset in range(0, len(wire), 32):
@@ -88,7 +93,7 @@ def main():
         while time.monotonic() < deadline:
             response = connection.readline().strip()
             if response == b"CARDNOTE_OK":
-                print("Saved Wi-Fi and server settings. Check the device for Wi-Fi status.")
+                print(f"Saved receiver {origin}. Check the device for Wi-Fi status.")
                 return 0
             if response == b"CARDNOTE_INVALID_CONFIG":
                 print("The device rejected the settings.", file=sys.stderr)

@@ -128,12 +128,21 @@ void connectWifi() {
 bool provision(char* line) {
     char* remainder = nullptr;
     const char* command = strtok_r(line, " ", &remainder);
-    if (!command || std::strcmp(command, "CARDNOTE_SET") != 0) return false;
+    if (!command) return false;
+    const bool keepWifi = std::strcmp(command, "CARDNOTE_SET_SERVER") == 0;
+    if (!keepWifi && std::strcmp(command, "CARDNOTE_SET") != 0) return false;
     Configuration candidate{};
-    if (!decode(strtok_r(nullptr, " ", &remainder), candidate.ssid, sizeof(candidate.ssid)) ||
-        !decode(strtok_r(nullptr, " ", &remainder), candidate.password, sizeof(candidate.password)) ||
-        !decode(strtok_r(nullptr, " ", &remainder), candidate.url, sizeof(candidate.url)) ||
-        !decode(strtok_r(nullptr, " ", &remainder), candidate.token, sizeof(candidate.token)) ||
+    if (keepWifi) {
+        if (!configured()) return false;
+        candidate = config;
+        std::memset(candidate.url, 0, sizeof(candidate.url));
+        std::memset(candidate.ca, 0, sizeof(candidate.ca));
+    } else if (!decode(strtok_r(nullptr, " ", &remainder), candidate.ssid, sizeof(candidate.ssid)) ||
+               !decode(strtok_r(nullptr, " ", &remainder), candidate.password, sizeof(candidate.password))) {
+        return false;
+    }
+    if (!decode(strtok_r(nullptr, " ", &remainder), candidate.url, sizeof(candidate.url)) ||
+        (!keepWifi && !decode(strtok_r(nullptr, " ", &remainder), candidate.token, sizeof(candidate.token))) ||
         !decode(strtok_r(nullptr, " ", &remainder), candidate.ca, sizeof(candidate.ca)) ||
         strtok_r(nullptr, " ", &remainder) || !validConfig(candidate)) {
         return false;
@@ -265,6 +274,8 @@ bool pollSerial() {
             if (std::strcmp(line, "CARDNOTE_STATUS") == 0 && !overflow) {
                 Serial.printf("CARDNOTE_STATUS %s %s\n", configured() ? "configured" : "unconfigured",
                               wifiConnected() ? "connected" : "disconnected");
+            } else if (std::strcmp(line, "CARDNOTE_ENDPOINT") == 0 && !overflow) {
+                Serial.printf("CARDNOTE_ENDPOINT %s\n", configured() ? config.url : "unconfigured");
             } else {
                 const bool saved = !overflow && provision(line);
                 changed |= saved;

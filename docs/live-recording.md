@@ -39,6 +39,8 @@ python scripts/provision.py --port /dev/cu.usbmodem101 --server http://192.168.1
 
 The script prompts locally for the Wi-Fi network and password. It sends them over USB and the device stores its settings in ESP32 nonvolatile storage. Use a network that offers 2.4 GHz Wi-Fi and can reach the receiver. For HTTPS, pass `--server https://cardnote.example.org --ca /path/to/ca.pem`. When changing a server address or credentials, run the same command again.
 
+To move a configured device to a new receiver that uses the same device token, add `--keep-wifi`. This updates the receiver address while keeping the saved network and token.
+
 Press **Space** and wait for **REC**. Press **Space** again to save. The first few hundred milliseconds before that indicator are spent opening the connection. Use **Enter** to mark a point while recording. Use **Tab** on the home screen to select microSD mode if you want to record offline.
 
 ## Verify a recording
