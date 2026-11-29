@@ -1,0 +1,21 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace cardnote {
+namespace server {
+enum class State { idle, starting, active, saved, partial, unconfirmed, rejected };
+
+void begin();
+bool pollSerial();
+bool configured();
+bool wifiConnected();
+State state();
+const char* id();
+bool start(const char* category, int64_t utcSeconds);
+bool append(const int16_t* samples, size_t count);
+bool bookmark(uint32_t sample);
+void finish(bool interrupted);
+}
+}

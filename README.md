@@ -1,6 +1,12 @@
 # CardNote
 
-CardNote is an offline-first voice recorder for the M5Stack Cardputer ADV. The current milestone is the local recorder. Synchronization, AI processing, and the dashboard are planned in [the architecture and build plan](docs/architecture.md).
+CardNote streams voice recordings from the M5Stack Cardputer ADV to a home server over Wi-Fi. A microSD card is optional for offline recording. AI processing and the dashboard are planned in [the architecture and build plan](docs/architecture.md).
+
+## Record directly to a server
+
+1. [Start the recording receiver](docs/live-recording.md) on your Mac for a test or on your home server.
+2. [Build and flash](#build-the-firmware) the Cardputer ADV firmware and [configure its Wi-Fi and server over USB](docs/live-recording.md#configure-the-cardputer).
+3. When the home screen says **Wi-Fi connected**, press **Space** and wait for **REC TO SERVER** before speaking. Press **Enter** to add a bookmark and **Space** again to stop. **Saved to server** confirms the WAV is ready.
 
 ## Build the firmware
 
@@ -13,9 +19,9 @@ python -m pip install platformio==6.1.19
 pio run -d firmware -e cardputer-adv
 ```
 
-## Flash and make a recording
+## Flash and use microSD mode
 
-Flashing replaces the installed firmware. Back up any existing firmware or device data you need. Use a FAT32 microSD card and a data-capable USB cable.
+Flashing replaces the installed firmware. Back up any existing firmware or device data you need. Use a data-capable USB cable.
 
 ```sh
 pio device list
@@ -24,10 +30,10 @@ pio run -d firmware -e cardputer-adv -t upload --upload-port /dev/cu.usbmodem101
 
 Use the port reported by `pio device list` when it differs. If upload cannot connect, enter download mode using the **G0** button and the power sequence in the [official Cardputer ADV guide](https://docs.m5stack.com/en/core/Cardputer-Adv). Reset the board after the upload if it stays in download mode.
 
+- For offline recording, insert a FAT32 microSD card and press **Tab** to select microSD mode. Press **Tab** again to return to server mode. If you insert a card while in microSD mode, press **Space** to mount it and start recording.
 - Press **Space** to start or stop. The red recording indicator stays visible while the microphone is capturing.
 - Press **Enter** while recording to save a bookmark.
 - Choose a category with **B** for business, **M** for meeting, **R** for reminder, **J** for journal, or **G** for general.
-- Press **Tab** while idle to remount the card and retry recovery.
 
 After the device reports the file saved, turn it off and read the card on a computer. Each recording is a 16 kHz, 16-bit mono WAV under `cardnote/`, with a JSONL sidecar for its category and bookmark sample offsets. The sidecar records UTC seconds when the device clock has a plausible date and `null` otherwise. Interrupted recordings are recovered from `.part` files on mount if their WAV format and PCM payload can be verified.
 

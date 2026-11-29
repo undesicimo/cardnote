@@ -2,6 +2,13 @@
 
 Record the firmware revision, microSD model and capacity, powering method, and result for each check. Run the card-removal and full-card checks with a spare card.
 
+## Direct server recording
+
+- [ ] Leave the microSD slot empty, configure the 2.4 GHz network and receiver over USB, and confirm the home screen reports Wi-Fi connected.
+- [ ] Press Space and wait for **REC TO SERVER**. Record speech for ten seconds, press Enter to add a bookmark, and stop. Confirm **Saved to server** and verify the WAV is audible and has one corresponding bookmark.
+- [ ] Interrupt the network during a recording. Confirm the device reports an interruption and the receiver eventually preserves the audio already received as a playable WAV with `interrupted: true`.
+- [ ] Take a 60-minute recording on a representative Wi-Fi connection. Compare its WAV duration with elapsed time and check the sound for gaps and clipping.
+
 ## Offline recorder
 
 - [ ] Boot with a FAT32 microSD card. Confirm the battery, storage, and recording controls are visible.

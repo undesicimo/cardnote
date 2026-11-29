@@ -1,0 +1,13 @@
+services:
+  cardnote:
+    build: ./backend
+    env_file: .env
+    ports:
+      - "${CARDNOTE_BIND_IP:-127.0.0.1}:${CARDNOTE_PORT:-8765}:8765"
+    volumes:
+      - recordings:/app/data
+    init: true
+    restart: unless-stopped
+
+volumes:
+  recordings:
