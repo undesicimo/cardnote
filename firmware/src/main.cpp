@@ -54,6 +54,7 @@ uint32_t payloadLimit = 0;
 uint32_t recordedBytes = 0;
 uint32_t recordingStart = 0;
 uint32_t lastProgress = 0;
+uint32_t lastCapturedSamples = 0;
 uint32_t lastCheckpoint = 0;
 uint32_t lastDraw = 0;
 uint32_t lastBattery = 0;
@@ -123,6 +124,7 @@ void startCapture() {
         xQueueSend(freeBuffers, &item, 0);
     }
     capturedSamples.store(0);
+    lastCapturedSamples = 0;
     captureError.store(false);
     writeFailed = false;
     recordingInterrupted = false;
@@ -197,8 +199,16 @@ void stopRecording(const char* reason, bool incomplete = false) {
 
 void drainAudio() {
     Buffer buffer;
-    while (xQueueReceive(readyBuffers, &buffer, 0) == pdPASS) {
-        lastProgress = millis();
+    for (;;) {
+        // Leave captured audio in the microphone queue while the network
+        // queue is full. Only its consumer can change the available space.
+        if (streamToServer && !writeFailed && recordedBytes < payloadLimit &&
+            server::state() == server::State::active && !server::canAppend(bufferBytes)) {
+            return;
+        }
+        if (xQueueReceive(readyBuffers, &buffer, 0) != pdPASS) {
+            return;
+        }
         if (!writeFailed && recordedBytes < payloadLimit) {
             const bool written = streamToServer ? server::append(buffer, samplesPerBuffer) :
                                                   file.append(buffer, samplesPerBuffer);
@@ -240,6 +250,11 @@ void serviceRecording() {
         }
         lastCheckpoint = millis();
     }
+    const auto samples = capturedSamples.load();
+    if (samples != lastCapturedSamples) {
+        lastCapturedSamples = samples;
+        lastProgress = millis();
+    }
     if (outstanding.load() != 0 && millis() - lastProgress >= captureTimeoutMs) {
         stopRecording("Microphone timed out", true);
         M5Cardputer.Mic.end();
@@ -252,6 +267,9 @@ void serviceRecording() {
     // A final callback can publish just after the first drain. Zero outstanding
     // guarantees every submitted buffer has now been published or cancelled.
     drainAudio();
+    if (uxQueueMessagesWaiting(readyBuffers) != 0) {
+        return;
+    }
     if (streamToServer) {
         server::finish(recordingInterrupted);
         state = State::saving;
@@ -286,7 +304,8 @@ void serviceServer() {
     status = saved ? (stopReason ? stopReason : "Saved to server") :
              remote == server::State::partial ? "Partial audio saved to server" :
              "Interrupted - check server";
-    Serial.printf("Recording %s: %s\n", server::id(), status);
+    Serial.printf("Recording %s: %s, %lu PCM bytes (%s)\n", server::id(), status,
+                  static_cast<unsigned long>(recordedBytes), stopReason ? stopReason : "manual stop");
     state = State::idle;
     redraw = true;
 }

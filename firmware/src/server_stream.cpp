@@ -184,14 +184,13 @@ private:
     HTTPClient http_;
 };
 
-void transmit() {
+State transmit() {
     Session session(std::strncmp(config.url, "https://", 8) == 0);
     char path[112];
     std::snprintf(path, sizeof(path), "/start?category=%s&utc_seconds=%lld",
                   recordingCategory, static_cast<long long>(recordingTime));
     if (!session.request("POST", path)) {
-        current.store(State::rejected);
-        return;
+        return State::rejected;
     }
     current.store(State::active);
     size_t pending = 0;
@@ -225,13 +224,17 @@ void transmit() {
     std::snprintf(path, sizeof(path), "/finish?pcm_bytes=%lu&interrupted=%s",
                   static_cast<unsigned long>(acknowledged), partial ? "true" : "false");
     const bool saved = session.request("POST", path);
-    current.store(saved ? (partial ? State::partial : State::saved) : State::unconfirmed);
+    return saved ? (partial ? State::partial : State::saved) : State::unconfirmed;
 }
 
 void work(void*) {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        transmit();
+        const auto previousSleep = WiFi.getSleep();
+        WiFi.setSleep(false);
+        const auto result = transmit();
+        WiFi.setSleep(previousSleep);
+        current.store(result);
     }
 }
 }
@@ -305,10 +308,13 @@ bool start(const char* category, int64_t utcSeconds) {
     return true;
 }
 
+bool canAppend(size_t bytes) {
+    return state() == State::active && xStreamBufferSpacesAvailable(audioQueue) >= bytes;
+}
+
 bool append(const int16_t* samples, size_t count) {
     const auto bytes = count * bytesPerSample;
-    return state() == State::active && xStreamBufferSpacesAvailable(audioQueue) >= bytes &&
-           xStreamBufferSend(audioQueue, samples, bytes, 0) == bytes;
+    return canAppend(bytes) && xStreamBufferSend(audioQueue, samples, bytes, 0) == bytes;
 }
 
 bool bookmark(uint32_t sample) {
