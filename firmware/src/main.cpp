@@ -5,6 +5,7 @@
 #include <ctime>
 #include <freertos/queue.h>
 
+#include "note_screen.h"
 #include "server_stream.h"
 #include "storage.h"
 #include "wav.h"
@@ -18,9 +19,6 @@ constexpr uint32_t checkpointIntervalMs = 2000;
 constexpr uint32_t captureTimeoutMs = 1500;
 constexpr uint64_t storageReserve = 128 * 1024;
 constexpr uint16_t background = 0x1082;
-constexpr uint16_t muted = 0x9cf3;
-constexpr uint16_t accent = 0x77f0;
-constexpr uint16_t recordRed = 0xfa28;
 
 using Buffer = int16_t*;
 int16_t buffers[bufferCount][samplesPerBuffer];
@@ -35,6 +33,7 @@ std::atomic<unsigned> outstanding{0};
 std::atomic<uint32_t> capturedSamples{0};
 
 cardnote::RecordingFile file;
+cardnote::NoteScreen noteScreen;
 enum class State { idle, connecting, recording, stopping, saving };
 State state = State::idle;
 bool streamToServer = true;
@@ -335,12 +334,13 @@ void handleKeys() {
             redraw = true;
         }
         if (M5Cardputer.Keyboard.isChange()) {
+            const char* previousCategory = category;
             if (M5Cardputer.Keyboard.isKeyPressed('b')) category = "business";
             if (M5Cardputer.Keyboard.isKeyPressed('m')) category = "meeting";
             if (M5Cardputer.Keyboard.isKeyPressed('r')) category = "reminder";
             if (M5Cardputer.Keyboard.isKeyPressed('j')) category = "journal";
             if (M5Cardputer.Keyboard.isKeyPressed('g')) category = "general";
-            redraw = true;
+            redraw |= previousCategory != category;
         }
         if (spacePressed) {
             startRecording();
@@ -356,8 +356,8 @@ void handleKeys() {
                 ++bookmarks;
             } else {
                 stopRecording("Bookmark write failed", true);
+                redraw = true;
             }
-            redraw = true;
         }
     }
 }
@@ -367,77 +367,34 @@ void drawScreen(uint32_t now) {
         battery = M5Cardputer.Power.getBatteryLevel();
         lastBattery = now;
     }
-    auto& display = M5Cardputer.Display;
-    const bool recording = state == State::recording || state == State::stopping || state == State::saving;
-    display.startWrite();
-    if (redraw) {
-        display.fillScreen(background);
-        display.setTextSize(1);
-        display.setTextColor(TFT_WHITE, background);
-        display.drawString("CARDNOTE", 12, 9);
-        display.drawFastHLine(12, 26, 216, muted);
-        display.setTextColor(muted, background);
-        const char* controls = "SPACE Record  TAB Switch mode";
-        if (state == State::recording) controls = "SPACE Stop  ENTER Bookmark";
-        if (state == State::connecting || state == State::saving || state == State::stopping) controls = "";
-        display.drawString(controls, 12, 120);
+    using cardnote::NoteSource;
+    using cardnote::ScreenPhase;
+    auto phase = ScreenPhase::home;
+    switch (state) {
+        case State::idle: break;
+        case State::connecting: phase = ScreenPhase::connecting; break;
+        case State::recording: phase = ScreenPhase::recording; break;
+        case State::stopping:
+        case State::saving: phase = ScreenPhase::saving; break;
     }
-    display.fillRect(148, 4, 87, 18, background);
-    display.setTextSize(1);
-    display.setTextColor(muted, background);
-    display.setCursor(148, 9);
-    if (battery >= 0 && battery <= 100) {
-        display.printf("BAT %d%%", battery);
+    NoteSource source;
+    if (!streamToServer) {
+        source = storageReady ? NoteSource::sdReady : NoteSource::sdMissing;
+    } else if (!server::configured()) {
+        source = NoteSource::wifiSetup;
+    } else if (!server::wifiConnected()) {
+        source = NoteSource::wifiOffline;
     } else {
-        display.print("BAT --");
+        source = server::waitingForClock() ? NoteSource::wifiClock : NoteSource::wifiReady;
     }
-    if (recording) {
-        const auto seconds = recordedBytes / cardnote::bytesPerSecond;
-        display.fillCircle(17, 42, 5, recordRed);
-        display.setTextColor(recordRed, background);
-        display.drawString(state == State::recording ? (streamToServer ? "REC TO SERVER" : "REC TO SD") : "SAVING", 28, 38);
-        display.fillRect(12, 51, 216, 29, background);
-        display.setTextColor(TFT_WHITE, background);
-        display.setTextSize(3);
-        display.setCursor(12, 53);
-        display.printf("%02u:%02u:%02u", static_cast<unsigned>(seconds / 3600),
-                       static_cast<unsigned>(seconds / 60 % 60), static_cast<unsigned>(seconds % 60));
-        display.fillRect(12, 85, 216, 8, muted);
-        const int levelWidth = std::min<unsigned>(216, peak * 216 / 32768);
-        display.fillRect(12, 85, levelWidth, 8, clipped ? recordRed : accent);
-        display.fillRect(12, 99, 216, 15, background);
-        display.setTextSize(1);
-        display.setTextColor(TFT_WHITE, background);
-        display.setCursor(12, 102);
-        display.printf("%s  Marks %u%s", category, bookmarks, clipped ? "  CLIP" : "");
-    } else {
-        if (redraw) {
-            display.setTextColor(TFT_WHITE, background);
-            display.drawString(status, 12, 41);
-            display.setCursor(12, 59);
-            display.printf("Category  %s", category);
-            display.setTextColor(muted, background);
-            display.drawString("B Idea  M Meet  R Remind  J Log  G General", 12, 97);
-        }
-        if (redraw || streamToServer) {
-            display.fillRect(12, 72, 216, 15, background);
-            display.setTextColor(TFT_WHITE, background);
-            display.setCursor(12, 74);
-            if (streamToServer) {
-                const char* wifi = server::wifiConnected() ?
-                                   (server::waitingForClock() ? "Waiting for clock" : "Wi-Fi connected") :
-                                   server::configured() ? "Wi-Fi disconnected" : "USB setup needed";
-                display.printf("Server  %s", wifi);
-            } else if (storageReady) {
-                display.printf("microSD  %lu MiB free", static_cast<unsigned long>(available / 1048576));
-            } else {
-                display.print("microSD  unavailable");
-            }
-        }
-    }
-    display.endWrite();
+    const cardnote::NoteView view{
+        phase, source, category, status, recordedBytes / cardnote::bytesPerSecond,
+        peak, bookmarks, battery, clipped,
+    };
+    noteScreen.draw(M5Cardputer.Display, view, now, redraw);
     redraw = false;
 }
+
 }
 
 void setup() {

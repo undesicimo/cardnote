@@ -6,7 +6,7 @@ CardNote streams voice recordings from the M5Stack Cardputer ADV to a home serve
 
 1. [Start the recording receiver](docs/live-recording.md) on your Mac for a test or on your home server.
 2. [Build and flash](#build-the-firmware) the Cardputer ADV firmware and [configure its Wi-Fi and server over USB](docs/live-recording.md#configure-the-cardputer).
-3. When the home screen says **Wi-Fi connected**, press **Space** and wait for **REC TO SERVER** before speaking. Press **Enter** to add a bookmark and **Space** again to stop. **Saved to server** confirms the WAV is ready.
+3. When the home screen says **Ready on Wi-Fi**, press **Space** and wait for **REC** before speaking. Press **Enter** to add a bookmark and **Space** again to stop. **Saved** with the recording duration confirms the WAV is ready.
 
 ## Build the firmware
 
