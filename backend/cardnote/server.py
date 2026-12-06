@@ -186,7 +186,7 @@ class Recordings:
             raise HTTPException(404, "Recording not found") from error
         metadata["interrupted"] = interrupted
         metadata["pcm_bytes"] = pcm_bytes
-        if self.auto_transcribe and not interrupted and metadata["category"] != "journal":
+        if self.auto_transcribe and not interrupted:
             metadata["transcription_requested"] = True
         else:
             metadata.pop("transcription_requested", None)
@@ -242,13 +242,14 @@ def create_app() -> FastAPI:
     if not 0 <= monthly_minutes <= 100_000:
         raise RuntimeError("CARDNOTE_MONTHLY_AUDIO_MINUTES must be between 0 and 100000")
     recordings = Recordings(Path(os.environ.get("CARDNOTE_DATA_DIR", "data/live")), auto_transcribe=auto)
-    jobs = Jobs(recordings.directory, provider, monthly_minutes)
     hermes_token = os.environ.get("CARDNOTE_HERMES_TOKEN", "")
     if hermes_token and (
         not 32 <= len(hermes_token) <= 96 or not hermes_token.isascii()
         or not hermes_token.isalnum() or hermes_token == token
     ):
         raise RuntimeError("CARDNOTE_HERMES_TOKEN must be a separate 32–96 character alphanumeric token")
+    auto_share = bool(hermes_token) and os.environ.get("CARDNOTE_AUTO_SHARE_TRANSCRIPTS") == "1"
+    jobs = Jobs(recordings.directory, provider, monthly_minutes, auto_share=auto_share)
     idle_seconds = float(os.environ.get("CARDNOTE_STALE_SECONDS", "120"))
     if not 5 <= idle_seconds <= 3600:
         raise RuntimeError("CARDNOTE_STALE_SECONDS must be between 5 and 3600")

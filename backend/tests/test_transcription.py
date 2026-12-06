@@ -117,7 +117,7 @@ class TranscriptionTests(unittest.TestCase):
         self.assertFalse(jobs.save_chunk(first, 0, {"text": "stale worker"}))
 
     def test_auto_queue_only_marks_eligible_new_recordings(self):
-        choices = [("general", False, True), ("journal", False, False), ("meeting", True, False)]
+        choices = [("general", False, True), ("journal", False, True), ("meeting", True, False)]
         recordings = Recordings(self.directory, auto_transcribe=True)
         for index, (category, interrupted, expected) in enumerate(choices):
             key = str(index) * 32
@@ -128,8 +128,24 @@ class TranscriptionTests(unittest.TestCase):
         jobs = Jobs(self.directory, None, monthly_minutes=0)
         jobs.restore_requests()
         self.assertEqual(jobs.get("0" * 32)["status"], "queued")
-        self.assertIsNone(jobs.get("1" * 32))
+        self.assertEqual(jobs.get("1" * 32)["status"], "queued")
         self.assertIsNone(jobs.get("2" * 32))
+
+    def test_auto_share_publishes_only_completed_transcripts_and_respects_revocation(self):
+        self.put_wav(0.5)
+        jobs = Jobs(self.directory, FakeProvider(["test note"]), monthly_minutes=10, auto_share=True)
+        jobs.enqueue(RECORDING)
+        self.assertFalse(jobs.get(RECORDING)["approved"])
+        self.assertEqual(jobs.approved(10), [])
+
+        self.assertTrue(jobs.work_once())
+        self.assertTrue(jobs.get(RECORDING)["approved"])
+        self.assertEqual(jobs.approved(10), [{"id": RECORDING, "languages": ["ja"]}])
+
+        self.assertTrue(jobs.set_approval(RECORDING, False))
+        jobs.enqueue(RECORDING, retry=True)
+        self.assertFalse(jobs.work_once())
+        self.assertEqual(jobs.approved(10), [])
 
     def test_notes_token_requires_explicit_approval(self):
         device = "device" + "d" * 32

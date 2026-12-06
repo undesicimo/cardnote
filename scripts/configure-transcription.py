@@ -11,7 +11,7 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--auto", action="store_true", help="Transcribe new completed non-journal recordings")
+    parser.add_argument("--auto", action="store_true", help="Transcribe new recordings that finish normally")
     args = parser.parse_args()
     if not os.isatty(0):
         parser.error("Run this in an interactive terminal")

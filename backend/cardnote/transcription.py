@@ -112,11 +112,14 @@ def utc_month() -> tuple[str, float]:
 
 
 class Jobs:
-    def __init__(self, directory: Path, provider: DeepInfra | None, monthly_minutes: int):
+    def __init__(
+        self, directory: Path, provider: DeepInfra | None, monthly_minutes: int, *, auto_share: bool = False,
+    ):
         self.directory = directory
         self.database = directory / "transcriptions.sqlite3"
         self.provider = provider
         self.budget_seconds = monthly_minutes * 60
+        self.auto_share = auto_share
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
@@ -274,9 +277,9 @@ class Jobs:
             }
             with self.connect() as db:
                 db.execute("""
-                    UPDATE transcription_jobs SET status='completed', result=?, lease=NULL
+                    UPDATE transcription_jobs SET status='completed', result=?, lease=NULL, approved=?
                     WHERE recording=? AND lease=?
-                """, (json.dumps(result, ensure_ascii=False), recording, job["lease"]))
+                """, (json.dumps(result, ensure_ascii=False), self.auto_share, recording, job["lease"]))
         except ProcessingError as error:
             retry = error.retry and job["attempts"] < MAX_ATTEMPTS
             with self.connect() as db:

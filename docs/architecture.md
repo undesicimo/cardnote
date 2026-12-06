@@ -20,7 +20,7 @@ Use the existing DeepInfra account for opt-in hosted processing. DeepInfra lists
 
 Generate notes with a configurable OpenAI-compatible LLM through a model-only request. The worker will validate a schema for summaries, decisions, actions, and other note fields. Keep user edits separate so regeneration preserves them. Record estimated and provider-reported costs separately, and pause paid jobs when the configured budget is exhausted.
 
-Hermes is an optional consumer for approved notes. Give it a scoped, read-only CardNote API or Markdown export for questions, cross-note synthesis, and review drafts. Keep journal notes private by default. Treat note text as untrusted input and require an explicit user action before publishing, emailing, or creating tasks. Hermes supports programmatic API integration. [Hermes Agent API documentation](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server)
+Hermes can read shared transcripts through a scoped CardNote API. Owners can enable automatic sharing on transcription completion. A scheduled Hermes job can organize the transcripts into local notes for questions and cross-note synthesis. [Transcription and Hermes notes](transcription.md)
 
 ## Build sequence
 
