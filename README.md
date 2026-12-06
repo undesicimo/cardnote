@@ -30,7 +30,8 @@ pio run -d firmware -e cardputer-adv -t upload --upload-port /dev/cu.usbmodem101
 
 Use the port reported by `pio device list` when it differs. If upload cannot connect, enter download mode using the **G0** button and the power sequence in the [official Cardputer ADV guide](https://docs.m5stack.com/en/core/Cardputer-Adv). Reset the board after the upload if it stays in download mode.
 
-- For offline recording, insert a FAT32 microSD card and press **Tab** to select microSD mode. Press **Tab** again to return to server mode. If you insert a card while in microSD mode, press **Space** to mount it and start recording.
+- Insert a FAT32 microSD card to record anywhere. Press **Space** to start and stop. CardNote saves locally and uploads in the background when the configured Wi-Fi and receiver are reachable. Keep the Cardputer powered on while it syncs.
+- Update the receiver before using automatic sync. A dropped connection resumes from the server's saved audio offset. Completed uploads retain their WAV files on the card. With an empty card slot, recording streams directly to the receiver.
 - Press **Space** to start or stop. The red recording indicator stays visible while the microphone is capturing.
 - Press **Enter** while recording to save a bookmark.
 - Choose a category with **B** for business, **M** for meeting, **R** for reminder, **J** for journal, or **G** for general.

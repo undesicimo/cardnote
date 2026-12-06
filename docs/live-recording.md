@@ -41,7 +41,7 @@ The script prompts locally for the Wi-Fi network and password. It sends them ove
 
 To move a configured device to a new receiver that uses the same device token, add `--keep-wifi`. This updates the receiver address while keeping the saved network and token.
 
-Press **Space** and wait for **REC**. Press **Space** again to save. The first few hundred milliseconds before that indicator are spent opening the connection. Use **Enter** to mark a point while recording. Use **Tab** on the home screen to select microSD mode if you want to record offline.
+Press **Space** and wait for **REC**. Press **Space** again to save. Use **Enter** to mark a point while recording. With a FAT32 microSD card inserted, recordings save locally and upload in the background when the configured receiver is reachable. With an empty slot, the device opens a server connection before showing **REC**.
 
 ## Verify a recording
 

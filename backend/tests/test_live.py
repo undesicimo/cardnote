@@ -60,12 +60,14 @@ class LiveRecordingTests(unittest.TestCase):
         self.client = HTTPConnection("127.0.0.1", self.port, timeout=3)
         self.addCleanup(self.client.close)
 
-    def call(self, method, suffix, body=None, *, authenticated=True, recording_id=None):
+    def call(self, method, suffix, body=None, *, authenticated=True, recording_id=None, response_header=None):
         path = f"/api/v1/live/{recording_id or self.id}{suffix}"
         headers = {"Authorization": "Bearer " + TOKEN} if authenticated else {}
         self.client.request(method, path, body=body, headers=headers)
         result = self.client.getresponse()
-        return result.status, result.read()
+        value = result.getheader(response_header) if response_header else None
+        payload = result.read()
+        return result.status, value if response_header else payload
 
     def start(self):
         status, _ = self.call("POST", "/start?category=meeting&utc_seconds=0")
@@ -118,6 +120,29 @@ class LiveRecordingTests(unittest.TestCase):
         self.check_audio(payload)
         self.assertTrue(json.loads(self.call("GET", "")[1])["interrupted"])
         self.assertEqual(json.loads(self.call("GET", "")[1])["bookmarks"], [])
+
+    def test_deferred_upload_survives_stale_recovery_and_retries(self):
+        start = "/deferred-start?category=journal&utc_seconds=0"
+        finish = "/finish?pcm_bytes=8"
+        self.assertEqual(self.call("POST", start, response_header="CardNote-Offset"), (204, "0"))
+        self.assertEqual(self.call("PUT", "/pcm?offset=0", b"abcd")[0], 204)
+        partial = self.path / f"{self.id}.part"
+        with partial.open("ab") as file:
+            file.write(b"e")
+        os.utime(partial, (1, 1))
+        Recordings(self.path).recover_stale(120)
+        self.assertEqual(self.call("GET", "/audio")[0], 404)
+        self.assertEqual(self.call("POST", finish + "&interrupted=true")[0], 409)
+        self.assertEqual(self.call("POST", start, response_header="CardNote-Offset"), (204, "4"))
+        self.assertEqual(self.call("PUT", "/pcm?offset=4", b"efgh")[0], 204)
+        self.assertEqual(self.call("POST", "/bookmark?sample=2")[0], 204)
+        self.assertEqual(self.call("POST", finish)[0], 204)
+        self.assertEqual(self.call("POST", start, response_header="CardNote-Offset"), (204, "8"))
+        self.assertEqual(self.call("POST", "/bookmark?sample=2")[0], 204)
+        self.assertEqual(self.call("POST", finish)[0], 204)
+        self.check_audio(b"abcdefgh")
+        self.assertEqual(json.loads(self.call("GET", "")[1])["bookmarks"], [2])
+        self.assertFalse(partial.exists())
 
     def test_resumes_after_part_of_chunk_was_written(self):
         self.start()

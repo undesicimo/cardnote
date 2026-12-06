@@ -8,6 +8,7 @@ namespace server {
 enum class State { idle, starting, active, saved, partial, unconfirmed, rejected };
 
 void begin();
+void enableStorageSync();
 bool pollSerial();
 bool configured();
 bool wifiConnected();

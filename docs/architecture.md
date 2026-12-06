@@ -2,7 +2,7 @@
 
 ## Default recording mode
 
-Direct-to-server recording is the default for home use. The Cardputer sends bounded PCM chunks and uses byte offsets to retry without duplicating audio. The receiver stores acknowledged chunks durably and converts an abandoned recording to an interrupted WAV when it becomes stale. MicroSD remains an optional mode for recording away from a reachable server. [Receiver setup and API](live-recording.md)
+With a microSD card present, the Cardputer records locally and uploads completed WAV files using their original recording IDs. Deferred uploads resume at the last durable PCM offset and finalize after audio and bookmarks arrive. With an empty slot, the Cardputer streams directly, and the receiver can recover an abandoned live recording as an interrupted WAV. [Receiver setup and API](live-recording.md)
 
 ## Recording on the Cardputer ADV
 
@@ -14,7 +14,7 @@ Audio is written to a `.part` file, with a checkpoint every two seconds during n
 
 ## Server ownership and notes
 
-The home server will own the original audio, transcript, validated generated note, and user edits. The FastAPI receiver stores audio and recording metadata in a persistent directory. For AI processing, add a SQLite queue with WAL and independently retryable stages. SQLite FTS5 will index the text. In microSD mode, the card will retain the local copy when deferred synchronization is added.
+The home server will own the original audio, transcript, validated generated note, and user edits. The FastAPI receiver stores audio and recording metadata in a persistent directory. For AI processing, add a SQLite queue with WAL and independently retryable stages. SQLite FTS5 will index the text. In microSD mode, the card retains the local copy after synchronization.
 
 Use the existing DeepInfra account for opt-in hosted processing. DeepInfra lists Whisper Large V3 Turbo at **$0.00020 per audio minute** or **$0.012 per hour**. Ten hours is $0.12 for transcription before note generation. The native multipart API documents an `audio` field, a transcription task, and a response with text, language, timestamped segments, and usage fields. Its example uses MP3. The provider marks the model zero retention. Confirm effective file-size, duration, and format limits with the selected endpoint before enabling production jobs. Process long audio in bounded server-side chunks and keep the original audio and source-language transcript. [DeepInfra model and pricing](https://deepinfra.com/openai/whisper-large-v3-turbo) · [DeepInfra API contract](https://deepinfra.com/openai/whisper-large-v3-turbo/api)
 
@@ -27,7 +27,7 @@ Hermes is an optional consumer for approved notes. Give it a scoped, read-only C
 | Phase | Completion check |
 |---|---|
 | 1. Offline capture | Build for ADV, record a playable microSD WAV, verify recovery and a 60-minute recording. |
-| 2. Direct streaming and synchronization | Verify a no-card recording, recovery after Wi-Fi loss, durable server storage, and duplicate-free retries. Deferred microSD synchronization follows. |
+| 2. Direct streaming and synchronization | Verify a no-card recording, recovery after Wi-Fi loss, deferred microSD uploads, durable server storage, and duplicate-free retries. |
 | 3. Processing | Verify job recovery, source-language transcription, validated notes, and budget limits. |
 | 4. Dashboard | Search, play, edit, retry, and export recordings through the authenticated dashboard. |
 | 5. Deployment | Validate security controls and restore procedures, push to private GitHub, and deploy on the home server. |

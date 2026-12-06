@@ -80,16 +80,19 @@ class Recordings:
         except FileNotFoundError as error:
             raise HTTPException(404, "Recording not found") from error
 
-    def start(self, recording: str, category: str, utc_seconds: int) -> None:
+    def start(self, recording: str, category: str, utc_seconds: int, deferred: bool = False) -> int:
         with self._locked():
             partial = self._path(recording, "part")
             metadata_path = self._path(recording, "json")
             if metadata_path.exists():
                 metadata = self.metadata(recording)
-                if (metadata["category"], metadata["device_utc_seconds"]) != (category, utc_seconds or None):
+                if (metadata["category"], metadata["device_utc_seconds"], metadata.get("deferred", False)) != (
+                    category, utc_seconds or None, deferred
+                ):
                     raise HTTPException(409, "Recording ID is already in use")
-                if self._path(recording, "wav").exists():
-                    return
+                final = self._path(recording, "wav")
+                if final.exists():
+                    return final.stat().st_size - WAV_HEADER_BYTES
             else:
                 self._write_metadata(recording, {
                     "id": recording,
@@ -98,6 +101,7 @@ class Recordings:
                     "received_at": datetime.now(timezone.utc).isoformat(),
                     "sample_rate": SAMPLE_RATE,
                     "bookmarks": [],
+                    **({"deferred": True} if deferred else {}),
                 })
             if not partial.exists() or partial.stat().st_size < WAV_HEADER_BYTES:
                 with partial.open("wb") as file:
@@ -105,6 +109,12 @@ class Recordings:
                     file.flush()
                     os.fsync(file.fileno())
                 _sync_directory(self.directory)
+            if not deferred:
+                return 0
+            with partial.open("rb") as file:
+                os.fsync(file.fileno())
+                size = os.fstat(file.fileno()).st_size - WAV_HEADER_BYTES
+            return size - size % FRAME_BYTES
 
     def append(self, recording: str, offset: int, payload: bytes) -> None:
         with self._locked():
@@ -150,7 +160,9 @@ class Recordings:
     def _finish_locked(self, recording: str, expected: int, interrupted: bool) -> None:
         final = self._path(recording, "wav")
         if final.exists():
-            if not interrupted and final.stat().st_size != WAV_HEADER_BYTES + expected:
+            if (not interrupted or self.metadata(recording).get("deferred")) and (
+                final.stat().st_size != WAV_HEADER_BYTES + expected
+            ):
                 raise HTTPException(409, "Recording has a different length")
             return
         partial = self._path(recording, "part")
@@ -158,7 +170,7 @@ class Recordings:
         try:
             with partial.open("r+b") as file:
                 pcm_bytes = file.seek(0, os.SEEK_END) - WAV_HEADER_BYTES
-                if not interrupted and pcm_bytes != expected:
+                if (not interrupted or metadata.get("deferred")) and pcm_bytes != expected:
                     raise HTTPException(409, "Recording is missing audio")
                 pcm_bytes -= pcm_bytes % FRAME_BYTES
                 if pcm_bytes <= 0:
@@ -195,6 +207,12 @@ class Recordings:
             for partial in self.directory.glob("*.part"):
                 info = partial.stat()
                 if info.st_mtime >= cutoff:
+                    continue
+                try:
+                    if self._path(partial.stem, "json").exists() and self.metadata(partial.stem).get("deferred"):
+                        continue
+                except (HTTPException, OSError, ValueError):
+                    LOG.exception("Could not read metadata for %s", partial.stem)
                     continue
                 if info.st_size < WAV_HEADER_BYTES + FRAME_BYTES:
                     partial.unlink()
@@ -295,6 +313,13 @@ def create_app() -> FastAPI:
             raise HTTPException(422, "Unsupported recording category")
         recordings.start(recording, category, utc_seconds)
         return Response(status_code=204)
+
+    @app.post(LIVE_PATH + "/{recording}/deferred-start", status_code=204, dependencies=authenticated)
+    def start_deferred(category: str, utc_seconds: int = Query(ge=0), recording: str = recording_id):
+        if category not in CATEGORIES:
+            raise HTTPException(422, "Unsupported recording category")
+        offset = recordings.start(recording, category, utc_seconds, deferred=True)
+        return Response(status_code=204, headers={"CardNote-Offset": str(offset)})
 
     @app.put(LIVE_PATH + "/{recording}/pcm", status_code=204, dependencies=authenticated)
     async def append(request: Request, offset: int = Query(ge=0), recording: str = recording_id):

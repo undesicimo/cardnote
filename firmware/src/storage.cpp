@@ -23,6 +23,11 @@ bool validPartialName(const char* name) {
            std::strcmp(name + idLength, ".part") == 0;
 }
 
+bool markInterrupted(int metadata) {
+    constexpr char event[] = "\n{\"event\":\"interrupted\"}\n";
+    return writeAll(metadata, event, sizeof(event) - 1) && fsync(metadata) == 0;
+}
+
 bool promote(const char* partial) {
     char finalPath[recordingPathSize];
     const size_t stemLength = std::strlen(partial) - 5;
@@ -73,7 +78,21 @@ RecoveryResult recoverRecordings() {
             const int audio = ::open(path, O_RDWR);
             if (audio >= 0) {
                 const bool rebuilt = finalizeAudio(audio);
-                if (close(audio) == 0 && rebuilt && promote(path)) {
+                const bool closed = close(audio) == 0;
+                if (closed && rebuilt) {
+                    char sidecar[recordingPathSize];
+                    std::snprintf(sidecar, sizeof(sidecar), "%s/%.*s.jsonl", directory,
+                                  static_cast<int>(idLength), entry->d_name);
+                    const int metadata = ::open(sidecar, O_WRONLY | O_APPEND);
+                    if (metadata >= 0) {
+                        const bool marked = markInterrupted(metadata);
+                        if (close(metadata) != 0 || !marked) {
+                            ++result.pending;
+                            continue;
+                        }
+                    }
+                }
+                if (closed && rebuilt && promote(path)) {
                     ++result.recovered;
                     promoted = true;
                     break;
@@ -164,12 +183,13 @@ bool RecordingFile::bookmark(uint32_t sampleOffset) {
            writeAll(metadata_, event, size) && fsync(metadata_) == 0;
 }
 
-bool RecordingFile::finish() {
-    close(metadata_);
+bool RecordingFile::finish(bool interrupted) {
+    const bool marked = !interrupted || markInterrupted(metadata_);
+    const bool metadataClosed = close(metadata_) == 0;
     metadata_ = -1;
     const bool rebuilt = finalizeAudio(audio_);
     const bool closed = close(audio_) == 0;
     audio_ = -1;
-    return rebuilt && closed && promote(partial_);
+    return marked && metadataClosed && rebuilt && closed && promote(partial_);
 }
 }

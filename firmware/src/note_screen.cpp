@@ -184,7 +184,7 @@ void home(Display& d, const NoteView& view) {
     categoryKeys(d, view.category);
     if (!connecting) {
         keyHint(d, 12, "SPACE", "Record", true);
-        keyHint(d, 150, "TAB", "Source", false);
+        keyHint(d, 150, "TAB", "Retry SD", false);
     }
 }
 

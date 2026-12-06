@@ -103,6 +103,7 @@ void mountCard() {
     available = cardnote::freeStorage();
     status = recovery.pending ? "Some partial files need review" :
              recovery.recovered ? "Recovered interrupted audio" : "Ready";
+    server::enableStorageSync();
     Serial.printf("WAV recovery: %u recovered, %u retained\n", recovery.recovered, recovery.pending);
 }
 
@@ -146,6 +147,10 @@ void startRecording() {
         status = "Microphone unavailable";
         return;
     }
+    if (!storageReady) {
+        mountCard();
+    }
+    streamToServer = !storageReady;
     if (streamToServer) {
         if (!server::configured()) {
             status = "Set up Wi-Fi and server via USB";
@@ -168,10 +173,6 @@ void startRecording() {
         state = State::connecting;
         return;
     }
-    if (!storageReady) {
-        mountCard();
-        if (!storageReady) return;
-    }
     available = cardnote::freeStorage();
     if (available < storageReserve + bufferBytes) {
         status = "microSD full or unavailable";
@@ -182,7 +183,7 @@ void startRecording() {
     if (file.open(category, std::time(nullptr))) {
         startCapture();
     } else {
-        status = "SD write failed - TAB to retry";
+        status = "SD write failed";
         Serial.println("CardNote: could not open recording files");
     }
 }
@@ -275,11 +276,12 @@ void serviceRecording() {
         redraw = true;
         return;
     }
-    const bool saved = file.finish();
+    const bool saved = file.finish(recordingInterrupted);
+    if (saved) server::enableStorageSync();
     Serial.printf("Recording %s: %s, %lu PCM bytes (%s)\n", file.id(),
                   saved ? "saved" : "partial retained", static_cast<unsigned long>(file.audioBytes()),
                   stopReason != nullptr ? stopReason : "manual stop");
-    status = !saved ? "Partial retained - TAB to retry" :
+    status = !saved ? "Partial retained on microSD" :
              stopReason != nullptr ? stopReason : "Saved to microSD";
     available = cardnote::freeStorage();
     state = State::idle;
@@ -321,12 +323,9 @@ void handleKeys() {
 
     if (state == State::idle) {
         if (tabPressed) {
-            if (streamToServer) {
-                streamToServer = false;
+            if (!storageReady) {
                 mountCard();
-            } else {
-                streamToServer = true;
-                status = "Ready";
+                streamToServer = !storageReady;
             }
             if (!micReady) {
                 micReady = startMicrophone();
@@ -350,7 +349,7 @@ void handleKeys() {
         if (spacePressed && millis() - recordingStart >= 500) {
             stopRecording(nullptr);
             redraw = true;
-        } else if (enterPressed) {
+        } else if (enterPressed && bookmarks < 1024) {
             const auto sample = capturedSamples.load();
             if (streamToServer ? server::bookmark(sample) : file.bookmark(sample)) {
                 ++bookmarks;
@@ -420,17 +419,21 @@ void setup() {
     M5Cardputer.Mic.setBufferReleaseCallback(nullptr, releaseBuffer);
     micReady = startMicrophone();
     server::begin();
+    mountCard();
+    streamToServer = !storageReady;
     Serial.printf("CardNote: ADV microphone %s\n", micReady ? "ready" : "unavailable");
     if (!micReady) {
         status = "Microphone unavailable";
-    } else if (!server::configured()) {
+    } else if (!storageReady && !server::configured()) {
         status = "Set up Wi-Fi and server via USB";
+    } else if (!storageReady) {
+        status = "Ready";
     }
 }
 
 void loop() {
     if (state == State::idle && server::pollSerial()) {
-        streamToServer = true;
+        streamToServer = !storageReady;
         status = micReady ? "Ready" : "Microphone unavailable";
         redraw = true;
     }

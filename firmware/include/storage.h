@@ -22,7 +22,7 @@ public:
     bool append(const int16_t* samples, size_t count);
     bool checkpoint();
     bool bookmark(uint32_t sampleOffset);
-    bool finish();
+    bool finish(bool interrupted);
     uint32_t audioBytes() const { return audioBytes_; }
     const char* id() const { return id_; }
 
