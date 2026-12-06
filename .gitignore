@@ -11,3 +11,7 @@ node_modules/
 *.wav
 *.part
 *.sqlite*
+
+# Local credentials and macOS metadata
+.hermes-notes-token
+._*

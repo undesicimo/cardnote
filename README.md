@@ -64,3 +64,7 @@ python -m pip install esptool==4.14.0
 python -m esptool --chip esp32s3 --port /dev/cu.usbmodem101 --baud 921600 \
   write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x0 "/path/to/backup.bin"
 ```
+
+## License
+
+[MIT](LICENSE)
